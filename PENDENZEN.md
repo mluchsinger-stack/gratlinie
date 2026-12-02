@@ -6,7 +6,7 @@ Stand 02.12.2026. Neue Punkte oben in «Offen» eintragen, Erledigtes mit Datum 
 
 ### Mobile Optimierung (iPhone und iPad) – als Nächstes
 Eine Datei für alle Geräte. Test 28.–29.11. auf dem iPhone: Punkte verschieben klappt nicht immer, Höhenlinien fehlen.
-- Ziehen mit dem Finger: grössere Anfasspunkte im Bearbeiten-Modus, Karte und Punkt sauber trennen
+- Ziehen mit dem Finger: auf dem iPhone/iPad selbst testen (umgesetzt 02.12., noch nicht live)
 - Höhenlinien auf dem iPhone: Ersatzweg ohne Hintergrundberechnung (Worker), falls Safari nicht mitmacht
 - Speicher: auf Handys weniger Geländekacheln zwischenspeichern, damit Safari die Seite nicht neu lädt
 - App-Gefühl: Web-App-Manifest und Symbol für den Home-Bildschirm (Start ohne Browserleiste)
@@ -31,6 +31,7 @@ Keine offene Datenquelle gefunden (Stand 27.11.). Nächster Schritt: swisstopo (
 Über die Windy-Webcam-Schnittstelle, braucht einen Gratis-Schlüssel von api.windy.com.
 
 ## Erledigt
+- 02.12. Punkte mit dem Finger ziehen: grössere Punkte und Fangzone im Bearbeiten-Modus, Karte bewegt sich beim Ziehen nicht mehr mit, Punkt springt nicht unter den Finger
 - 02.12. App auf GitHub Pages veröffentlicht, GitHub Action für Schneehöhen läuft
 - 02.12. SLF-Schneehöhen: 218 Stationen werden angezeigt (Daten über die GitHub Action)
 - 30.11. Schlankere Kartenansicht gebaut

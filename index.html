@@ -665,8 +665,8 @@ function initMap(){
   map.addSource('cursor', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
   map.addLayer({id:'route-case', type:'line', source:'route', layout:{'line-cap':'round','line-join':'round'}, paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],8,4,15,9]}});
   map.addLayer({id:'route-line', type:'line', source:'route', layout:{'line-cap':'round','line-join':'round'}, paint:{'line-color':['match',['get','part'],'down','#4aa3ff','#ff5a36'],'line-width':['interpolate',['linear'],['zoom'],8,2,15,5]}});
-  map.addLayer({id:'verts', type:'circle', source:'verts', paint:{'circle-radius':['case',['get','sum'],9,['get','end'],7,4.5],'circle-color':['case',['get','sum'],'#ffd34d',['get','start'],'#7fd1ae',['get','end'],'#ff5a36','#ffffff'],'circle-stroke-color':'#111417','circle-stroke-width':2,'circle-pitch-alignment':'map'}});
-  map.addLayer({id:'mids', type:'circle', source:'mids', paint:{'circle-radius':5,'circle-color':'#ffffff','circle-opacity':.45,'circle-stroke-color':'#111417','circle-stroke-width':1,'circle-pitch-alignment':'map'}});
+  map.addLayer({id:'verts', type:'circle', source:'verts', paint:{'circle-radius':vertRadius(null),'circle-color':['case',['get','sum'],'#ffd34d',['get','start'],'#7fd1ae',['get','end'],'#ff5a36','#ffffff'],'circle-stroke-color':'#111417','circle-stroke-width':2,'circle-pitch-alignment':'map'}});
+  map.addLayer({id:'mids', type:'circle', source:'mids', paint:{'circle-radius':matchMedia('(pointer: coarse)').matches ? 8 : 5,'circle-color':'#ffffff','circle-opacity':.45,'circle-stroke-color':'#111417','circle-stroke-width':1,'circle-pitch-alignment':'map'}});
   map.addLayer({id:'marks-pt', type:'circle', source:'marks', paint:{'circle-radius':8,'circle-color':['get','col'],'circle-stroke-color':'#ffffff','circle-stroke-width':2.5,'circle-pitch-alignment':'map'}});
   map.addLayer({id:'markl', type:'symbol', source:'markl', layout:{'text-field':['get','lbl'], 'text-font':['Open Sans Semibold'], 'text-size':12, 'text-anchor':'top', 'text-offset':[0,1], 'text-allow-overlap':true},
     paint:{'text-color':['get','col'], 'text-halo-color':'#10202f', 'text-halo-width':1.8}});
@@ -1285,51 +1285,110 @@ function setEditing(on){
   S.editing = on;
   $('#edit').classList.toggle('edit-on', on); $('#edit').textContent = on ? 'Fertig' : 'Bearbeiten';
   $('#rhint').textContent = on ? 'Punkte ziehen zum Verschieben. Die hellen Zwischenpunkte ziehen, um einen Punkt einzufügen. Einen Punkt antippen, um ihn zu löschen oder dort eine Schlüsselstelle zu setzen.' : 'Tippe auf «Zeichnen» und dann Punkt für Punkt auf die Karte.';
-  drawRouteSources();
+  drawRouteSources(); setDragLook(null);
+  if (!on) map.getCanvas().style.cursor = '';
   if (on && innerWidth < 900) sheet.classList.add('min');
   if (on) toast('Bearbeiten: Punkte ziehen, antippen oder einfügen');
 }
 $('#edit').onclick = () => setEditing(!S.editing);
-let drag = null, justDragged = 0;
-function startDrag(e, idx, insert){
-  if (!S.editing || drag) return;
-  if (e.originalEvent && e.originalEvent.touches && e.originalEvent.touches.length > 1) return;
-  e.preventDefault();
+/* Eigene Zieh-Steuerung (Finger und Maus): Fangzone um die Punkte, Karte bleibt beim Ziehen still */
+const COARSE = matchMedia('(pointer: coarse)').matches;
+let drag = null, justDragged = 0, dragRaf = 0;
+function hitHandle(x, y, touch){
+  const c = S.route.coords, n = c.length; if (!n) return null;
+  const R = touch ? 28 : 12, sm = S.route.summit, showAll = n <= 1500;
+  let best = null, bd = R*R;
+  for (let i = 0; i < n; i++){
+    if (!showAll && i !== 0 && i !== n-1 && i !== sm) continue;
+    const p = map.project(c[i]), d = (p.x-x)**2 + (p.y-y)**2;
+    if (d < bd){ bd = d; best = {idx:i, insert:false} }
+  }
+  if (n <= 400) for (let i = 1; i < n; i++){            // Zwischenpunkte; echte Punkte haben Vorrang
+    const p = map.project([(c[i-1][0]+c[i][0])/2, (c[i-1][1]+c[i][1])/2]), d = ((p.x-x)**2 + (p.y-y)**2) * 2.25;
+    if (d < bd){ bd = d; best = {idx:i-1, insert:true} }
+  }
+  return best;
+}
+function startDrag(x, y, hit, touchId){
   snapRoute();
-  const r = S.route;
-  if (insert){
-    r.coords.splice(idx+1, 0, [+e.lngLat.lng.toFixed(6), +e.lngLat.lat.toFixed(6)]);
+  const r = S.route; let idx = hit.idx;
+  if (hit.insert){
+    r.coords.splice(idx+1, 0, r.coords[idx].slice());
     if (r.ele) r.ele = null;
     if (r.summit != null && r.summit > idx) r.summit++;
     idx++;
   }
-  drag = {idx, moved:false, insert, x:e.point.x, y:e.point.y};
-  map.dragPan.disable();
+  drag = {idx, moved:false, insert:hit.insert, x, y, touchId, dx:0, dy:0};
+  if (!hit.insert){ const p = map.project(r.coords[idx]); drag.dx = p.x - x; drag.dy = p.y - y }   // Punkt springt nicht unter den Finger
+  map.getCanvas().style.cursor = 'grabbing';
+  setDragLook(idx);
 }
-function moveDrag(e){
+function moveDrag(x, y){
   if (!drag) return;
-  if (!drag.moved && Math.hypot(e.point.x - drag.x, e.point.y - drag.y) < 4) return;
+  if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < (drag.touchId != null ? 8 : 4)) return;
   drag.moved = true;
-  S.route.coords[drag.idx] = [+e.lngLat.lng.toFixed(6), +e.lngLat.lat.toFixed(6)];
-  drawRouteSources();
+  const ll = map.unproject([x + drag.dx, y + drag.dy]);
+  S.route.coords[drag.idx] = [+ll.lng.toFixed(6), +ll.lat.toFixed(6)];
+  if (!dragRaf) dragRaf = requestAnimationFrame(() => { dragRaf = 0; drawRouteSources() });
 }
 function endDrag(){
   if (!drag) return;
   const d = drag; drag = null; justDragged = Date.now();
-  map.dragPan.enable();
+  if (dragRaf){ cancelAnimationFrame(dragRaf); dragRaf = 0 }
+  map.getCanvas().style.cursor = ''; setDragLook(null);
   if (d.moved){ S.route.ele = null; renderRoute(true); return }
   const snap = defUndo.pop();                      // nichts verschoben: Zwischenschritt verwerfen
   if (d.insert){ Object.assign(S.route, snap); drawRouteSources(); return }
   vertexMenu(d.idx);
 }
-for (const [lay, ins] of [['verts', false], ['mids', true]]){
-  map.on('mousedown', lay, e => { const f = e.features && e.features[0]; if (f) startDrag(e, f.properties.i, ins) });
-  map.on('touchstart', lay, e => { const f = e.features && e.features[0]; if (f) startDrag(e, f.properties.i, ins) });
-  map.on('mouseenter', lay, () => { if (S.editing) map.getCanvas().style.cursor = 'grab' });
-  map.on('mouseleave', lay, () => { map.getCanvas().style.cursor = '' });
+function setDragLook(idx){                          // gezogener Punkt gross, damit er neben dem Finger sichtbar bleibt
+  if (!map.getLayer('verts')) return;
+  map.setPaintProperty('verts', 'circle-radius', vertRadius(idx));
+  map.setPaintProperty('verts', 'circle-stroke-width', idx == null ? 2 : ['case', ['==', ['get','i'], idx], 3, 2]);
 }
-map.on('mousemove', moveDrag); map.on('touchmove', moveDrag);
-map.on('mouseup', endDrag); map.on('touchend', endDrag); map.on('touchcancel', endDrag);
+function vertRadius(idx){
+  const big = S.editing && COARSE, base = ['case', ['get','sum'], big ? 12 : 9, ['get','end'], big ? 10 : 7, big ? 8 : 4.5];
+  return idx == null ? base : ['case', ['==', ['get','i'], idx], 14, base];
+}
+{
+  const mc = map.getContainer(), cv = map.getCanvas();
+  const rel = t => { const b = mc.getBoundingClientRect(); return [t.clientX - b.left, t.clientY - b.top] };
+  const own = t => drag && [...t].find(q => q.identifier === drag.touchId);
+  mc.addEventListener('touchstart', e => {
+    if (drag){ e.stopPropagation(); e.preventDefault(); return }   // weiterer Finger während des Ziehens: ignorieren
+    if (!S.editing || e.target !== cv || e.touches.length > 1) return;
+    const t = e.changedTouches[0], [x, y] = rel(t), hit = hitHandle(x, y, true);
+    if (!hit) return;
+    e.stopPropagation(); e.preventDefault();
+    startDrag(x, y, hit, t.identifier);
+  }, {capture:true, passive:false});
+  mc.addEventListener('touchmove', e => {
+    if (!drag) return;
+    e.stopPropagation(); e.preventDefault();
+    const t = own(e.changedTouches); if (t) moveDrag(...rel(t));
+  }, {capture:true, passive:false});
+  const tend = e => {
+    if (!drag) return;
+    e.stopPropagation(); e.preventDefault();
+    if (own(e.changedTouches) || e.type === 'touchcancel') endDrag();
+  };
+  mc.addEventListener('touchend', tend, {capture:true, passive:false});
+  mc.addEventListener('touchcancel', tend, {capture:true, passive:false});
+  mc.addEventListener('mousedown', e => {
+    if (!S.editing || drag || e.button !== 0 || e.target !== cv) return;
+    const [x, y] = rel(e), hit = hitHandle(x, y, false);
+    if (!hit) return;
+    e.stopPropagation(); e.preventDefault();
+    startDrag(x, y, hit, null);
+    const mv = ev => moveDrag(...rel(ev));
+    const up = () => { removeEventListener('mousemove', mv, true); removeEventListener('mouseup', up, true); endDrag() };
+    addEventListener('mousemove', mv, true); addEventListener('mouseup', up, true);
+  }, {capture:true});
+  mc.addEventListener('mousemove', e => {               // Handsymbol über ziehbaren Punkten
+    if (!S.editing || drag || e.buttons || e.target !== cv) return;
+    cv.style.cursor = hitHandle(...rel(e), false) ? 'grab' : '';
+  });
+}
 function vertexMenu(i){
   const c = S.route.coords, q = c[i]; if (!q) return;
   const box = document.createElement('div'); box.className = 'mform';
