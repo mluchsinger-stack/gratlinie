@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><clipPath id="berg"><path d="M0 512V380L120 266L178 314L282 150L350 248L392 214L512 330V512Z"/></clipPath></defs>
+  <rect width="512" height="512" fill="#111417"/>
+  <circle cx="330" cy="178" r="108" fill="#ff5a36"/>
+  <path d="M0 512V380L120 266L178 314L282 150L350 248L392 214L512 330V512Z" fill="#1d2329"/>
+  <g clip-path="url(#berg)"><path d="M288 180C320 215 322 250 285 280S205 335 255 380S345 440 300 520" fill="none" stroke="#eef2f0" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/></g>
+  <path d="M0 380L120 266L178 314L282 150L350 248L392 214L512 330" fill="none" stroke="#eef2f0" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

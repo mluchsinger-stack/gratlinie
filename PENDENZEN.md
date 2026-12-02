@@ -7,7 +7,7 @@ Stand 02.12.2026. Neue Punkte oben in «Offen» eintragen, Erledigtes mit Datum 
 ### Mobile Optimierung (iPhone und iPad) – als Nächstes
 Eine Datei für alle Geräte.
 - Speicher: auf Handys weniger Geländekacheln zwischenspeichern, damit Safari die Seite nicht neu lädt
-- App-Gefühl: Web-App-Manifest und Symbol für den Home-Bildschirm (Start ohne Browserleiste)
+- App-Gefühl: umgesetzt 02.12. (Symbol «Abendsonne mit Snowboardspur», Web-App-Manifest, Start ohne Browserleiste) – auf dem iPhone testen: Seite in Safari → Teilen → «Zum Home-Bildschirm»
 - Bedienung: Knöpfe in Fingergrösse, Notch und Home-Leiste beachten, iPad im Hochformat prüfen
 
 ### Touren auf allen Geräten und Profile für Freunde – Stufe 2, später
