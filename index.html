@@ -273,6 +273,7 @@ body.drawing #map canvas{cursor:crosshair}
         <button class="btn" id="mark" style="font-size:12px;padding:0 2px;letter-spacing:-.01em">Schlüsselstelle</button>
         <button class="btn" id="imp">GPX laden</button>
         <button class="btn" id="exp">GPX export</button>
+        <button class="btn" id="share">Teilen</button>
       </div>
       <input type="file" id="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>
       <p class="hint" id="rhint">Tippe auf «Zeichnen» und dann Punkt für Punkt auf die Karte.</p>
@@ -1531,7 +1532,7 @@ function renderRoute(changed){
   store.set('route', S.route);
   drawRouteSources();
   $('#defsum').disabled = c.length < 2; $('#defziel').disabled = c.length < 2 && !S.drawing; $('#defundo').disabled = !defUndo.length && S.route.summit == null && !S.pick;
-  $('#undo').disabled = !c.length && !defUndo.length; $('#clear').disabled = !c.length; $('#rev').disabled = c.length<2; $('#exp').disabled = c.length<2; $('#save').disabled = c.length<2;
+  $('#undo').disabled = !c.length && !defUndo.length; $('#clear').disabled = !c.length; $('#rev').disabled = c.length<2; $('#exp').disabled = c.length<2; $('#share').disabled = c.length<2; $('#save').disabled = c.length<2;
   $('#edit').disabled = c.length < 2; $('#mark').disabled = c.length < 2;
   $('#save').textContent = S.route.tourId && S.tours.some(t => t.id === S.route.tourId) ? 'Aktualisieren' : 'Speichern';
   $('#savenew').hidden = $('#save').textContent !== 'Aktualisieren';
@@ -1794,6 +1795,78 @@ $('#exp').onclick = () => {
   toast('GPX-Datei erstellt');
 };
 
+/* ---------- Tour als Link teilen (ohne Konto: die Tour steckt komprimiert im Link) ---------- */
+const b64u = {
+  enc: u8 => { let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'') },
+  dec: s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), ch => ch.charCodeAt(0))
+};
+const zip = async (txt, inflate) => new Uint8Array(await new Response(new Blob([txt]).stream().pipeThrough(inflate ? new DecompressionStream('deflate-raw') : new CompressionStream('deflate-raw'))).arrayBuffer());
+function thinRoute(c, keep, max){                   // sehr lange Routen (z. B. GPX) vereinfachen, damit der Link kurz bleibt
+  if (c.length <= max) return c.map((_, i) => i);
+  const kx = Math.cos(c[0][1] * Math.PI/180) * 111320, ky = 110540;
+  const P = c.map(q => [q[0]*kx, q[1]*ky]);
+  const segDist = (p, a, b) => { const dx = b[0]-a[0], dy = b[1]-a[1], l = dx*dx + dy*dy; let t = l ? ((p[0]-a[0])*dx + (p[1]-a[1])*dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy) };
+  for (let tol = 2; ; tol *= 1.5){
+    const on = new Uint8Array(c.length); on[0] = on[c.length-1] = 1; keep.forEach(i => { if (i != null) on[i] = 1 });
+    const fix = [...on.keys()].filter(i => on[i]), st = [];
+    for (let k = 1; k < fix.length; k++) st.push([fix[k-1], fix[k]]);
+    while (st.length){
+      const [a, b] = st.pop(); let mi = -1, md = tol;
+      for (let i = a+1; i < b; i++){ const d = segDist(P[i], P[a], P[b]); if (d > md){ md = d; mi = i } }
+      if (mi > 0){ on[mi] = 1; st.push([a, mi], [mi, b]) }
+    }
+    const idx = [...on.keys()].filter(i => on[i]);
+    if (idx.length <= max) return idx;
+  }
+}
+async function tourLink(){
+  const r = S.route, c = r.coords;
+  const idx = thinRoute(c, [r.summit], 1200), at = new Map(idx.map((i, k) => [i, k]));
+  const flat = []; let px = 0, py = 0;
+  for (const i of idx){ const x = Math.round(c[i][0]*1e5), y = Math.round(c[i][1]*1e5); flat.push(x - px, y - py); px = x; py = y }
+  const d = {v:1, n:($('#rname').value.trim() || r.name || ''), a:S.act, s: r.summit != null ? at.get(r.summit) : null,
+    m:(r.marks||[]).map(m => [Math.round(m.lon*1e5), Math.round(m.lat*1e5), m.type, m.note || '']), c:flat};
+  return location.origin + location.pathname + '#tour=' + b64u.enc(await zip(JSON.stringify(d)));
+}
+async function readTourLink(code){
+  const d = JSON.parse(new TextDecoder().decode(await zip(b64u.dec(code), true)));
+  if (d.v !== 1 || !Array.isArray(d.c) || d.c.length < 4) throw new Error('ungültig');
+  const coords = []; let x = 0, y = 0;
+  for (let i = 0; i + 1 < d.c.length; i += 2){ x += d.c[i]; y += d.c[i+1]; coords.push([x/1e5, y/1e5]) }
+  if (coords.some(q => !isFinite(q[0]) || !isFinite(q[1]) || Math.abs(q[0]) > 180 || Math.abs(q[1]) > 90)) throw new Error('ungültig');
+  const marks = (Array.isArray(d.m) ? d.m : []).filter(m => MARKS[m[2]]).map(m => ({lon:m[0]/1e5, lat:m[1]/1e5, type:m[2], note:String(m[3]||'').slice(0, 500)}));
+  const summit = Number.isInteger(d.s) && d.s >= 0 && d.s < coords.length ? d.s : null;
+  return {route:{coords, name:String(d.n||'Geteilte Tour').slice(0, 120), ele:null, summit, marks}, act: ACT[d.a] ? d.a : null};
+}
+$('#share').onclick = async () => {
+  if (S.route.coords.length < 2) return;
+  let url; try { url = await tourLink() } catch(e){ return toast('Teilen ist in diesem Browser leider nicht möglich') }
+  const name = $('#rname').value.trim() || 'Tour';
+  if (navigator.share){
+    try { await navigator.share({title:name + ' – Gratlinie 3D', text:name, url}); return } catch(e){ if (e && e.name === 'AbortError') return }
+  }
+  try { await navigator.clipboard.writeText(url); toast('Link kopiert – jetzt z. B. in WhatsApp oder Mail einfügen') }
+  catch(e){ prompt('Link zum Kopieren:', url) }
+};
+async function openSharedTour(){
+  const m = location.hash.match(/^#tour=([A-Za-z0-9_-]+)/); if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  let t; try { t = await readTourLink(m[1]) } catch(e){ return toast('Der Tour-Link ist unvollständig oder ungültig') }
+  S.route = t.route; defUndo.length = 0;
+  if (t.act){ S.act = t.act; store.set('act', S.act); $('#act').value = S.act }
+  $('#rname').value = t.route.name; setDrawing(false); setEditing(false);
+  renderRoute(true); openTab('route');
+  if (map.loaded()) fitRoute(); else map.once('load', fitRoute);
+  clearTimeout(toast.h);
+  const el = $('#toast'); el.innerHTML = ''; el.textContent = `«${t.route.name}» geöffnet · `;
+  const u = document.createElement('button');
+  u.textContent = 'Bei mir speichern'; u.style.cssText = 'border:0;background:none;font-weight:800;text-decoration:underline;padding:0;color:#111417';
+  u.onclick = () => { saveTour(true); el.classList.remove('on'); el.style.pointerEvents = 'none' };
+  el.appendChild(u); el.style.pointerEvents = 'auto'; el.classList.add('on');
+  toast.h = setTimeout(() => { el.classList.remove('on'); el.style.pointerEvents = 'none' }, 10000);
+}
+addEventListener('hashchange', openSharedTour);
+
 /* ---------- Touren ---------- */
 function saveTour(asNew){
   const c = S.route.coords; if (c.length < 2) return;
@@ -1828,6 +1901,7 @@ function renderTours(){
 }
 renderTours();
 updateLayUI();
+openSharedTour();
 if (map.isStyleLoaded()) initMap(); else { map.once('style.load', initMap); map.once('load', initMap) }
 if (S.route.coords.length > 1) $('#psrc').textContent = '';
 }

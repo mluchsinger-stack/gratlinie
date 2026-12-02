@@ -10,6 +10,16 @@ Eine Datei für alle Geräte.
 - App-Gefühl: Web-App-Manifest und Symbol für den Home-Bildschirm (Start ohne Browserleiste)
 - Bedienung: Knöpfe in Fingergrösse, Notch und Home-Leiste beachten, iPad im Hochformat prüfen
 
+### Touren auf allen Geräten und Profile für Freunde – Stufe 2, später
+Heute sind Touren nur im Browser des jeweiligen Geräts gespeichert (iPhone, iPad und Computer getrennt; Safari kann sie nach längerer Nichtnutzung löschen → wichtige Touren als GPX sichern).
+- Online-Speicher mit Anmeldung (z. B. Supabase, Server in der EU), Anmeldung per Mail-Link ohne Passwort
+- Jeder Freund mit eigenem Profil, eigene Touren automatisch auf allen Geräten
+- Marco eröffnet dazu ein Konto beim Anbieter; Datenschutz der Freunde beachten
+- Zuerst als Kopie (`index_neu.html`) bauen
+
+### Tour als Link teilen – Stufe 1, auf dem iPhone testen
+Umgesetzt 02.12.: Knopf «Teilen» im Register Route. Auf iPhone/iPad öffnet sich das Teilen-Menü (WhatsApp, Mail …), am Computer wird der Link kopiert. Wer den Link öffnet, sieht die Tour und kann sie mit «Bei mir speichern» ablegen.
+
 ### Schlankere Kartenansicht – zu prüfen
 Seit 02.12. live auf GitHub (Modus Winter/Wandern/Bike, Kacheln, Klapp-Abschnitte, Zahnrad, Ebenen-Knopf auf dem Handy). Die frühere Ansicht liegt nicht im Repository.
 
