@@ -380,7 +380,7 @@ const OVERLAYS = [
 const SLOPE_CLASSES = [[30,'#f6e21b'],[35,'#f39222'],[40,'#e3242b'],[45,'#9d2a8c']];
 
 const S = {
-  base: store.get('base','lk'),
+  base: store.get('basev', 0) >= 2 ? store.get('base','img') : 'img',   // Standard: Luftbild (einmalig auch auf Geräten mit früher gewählter Karte)
   ovl: store.get('ovl', {}),
   exag: store.get('exag', 1.3),
   hs: store.get('hs', false),
@@ -396,6 +396,7 @@ const S = {
   editing: false,
   profile: null
 };
+if (store.get('basev', 0) < 2){ store.set('base', S.base); store.set('basev', 2) }
 
 /* ---------- Geländemodell ----------
    Erste Wahl: Mapterhorn (512-px-Kacheln, in der Schweiz aus swisstopo-Daten, bis Zoom 17).

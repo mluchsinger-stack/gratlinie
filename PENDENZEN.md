@@ -39,6 +39,7 @@ Keine offene Datenquelle gefunden (Stand 27.11.). Nächster Schritt: swisstopo (
 Über die Windy-Webcam-Schnittstelle, braucht einen Gratis-Schlüssel von api.windy.com.
 
 ## Erledigt
+- 02.12. Standardkarte ist neu das Luftbild (auch auf bisherigen Geräten einmal umgestellt, danach gilt die eigene Wahl)
 - 02.12. Tour öffnen, Ortssuche und GPS: Ziel in der Mitte des freien Kartenteils (Suchleiste und Pult berücksichtigt), Flug mit Heraus-/Hineinzoomen bleibt
 - 02.12. Höhenlinien werden auf iPhone und iPad angezeigt (von Marco geprüft)
 - 02.12. Punkte mit dem Finger ziehen: grössere Punkte und Fangzone im Bearbeiten-Modus, Karte bewegt sich beim Ziehen nicht mehr mit, Punkt springt nicht unter den Finger (von Marco auf dem iPhone geprüft)
