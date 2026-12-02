@@ -834,6 +834,36 @@ $('#hs').onchange = e => { S.hs = e.target.checked; store.set('hs', S.hs); map.s
 $('#exag').value = S.exag; $('#exagv').textContent = S.exag.toFixed(1)+'×';
 $('#exag').oninput = e => { S.exag = +e.target.value; $('#exagv').textContent = S.exag.toFixed(1)+'×'; store.set('exag', S.exag); if (S.is3d) map.setTerrain({source:'dem', exaggeration:S.exag}) };
 
+/* ---------- Ziel in die Mitte des sichtbaren Kartenteils (ohne Suchleiste und Pult) ---------- */
+function viewPad(){
+  const m = 16, el = map.getContainer();
+  if (innerWidth >= 900){
+    const left = sheet.classList.contains('away') ? m : sheet.offsetLeft + sheet.offsetWidth + m;
+    return {top:m + 10, bottom:m + 20, left, right:m};
+  }
+  const top = Math.max(m, $('.top').getBoundingClientRect().bottom + 8);
+  const shown = sheet.classList.contains('min') || sheet.classList.contains('away') ? 64 + (parseFloat(getComputedStyle(sheet).paddingBottom) || 0) : sheet.offsetHeight;
+  const bottom = Math.min(shown + m, el.clientHeight - top - 80);   // immer etwas Karte frei lassen
+  return {top, bottom, left:m, right:m};
+}
+function flyToFit(center, dx, dy, o){              // dx, dy: Ausdehnung in Weltkoordinaten (0–1), 0 = nur ein Punkt
+  const P = viewPad(), el = map.getContainer(), mg = o.margin || 0;
+  const W = Math.max(40, el.clientWidth - P.left - P.right - 2*mg), H = Math.max(40, el.clientHeight - P.top - P.bottom - 2*mg);
+  const tilt = 1 + 0.9 * Math.sin((o.pitch ?? map.getPitch()) * Math.PI/180);   // im Schrägblick wirkt der vordere Teil grösser
+  let z = Math.min(W / (dx * 512 || 1e-9), H / (dy * 512 * tilt || 1e-9));
+  z = Math.min(o.maxZoom ?? 16, Math.log2(z));
+  const opt = {center, zoom:z, padding:P, duration:o.duration ?? 1400, essential:true};
+  if (o.pitch != null) opt.pitch = o.pitch;
+  if (o.bearing != null) opt.bearing = o.bearing;
+  map.flyTo(opt, o.event);
+}
+/* GPS: gleiche Flugbewegung wie bisher, aber Standort in der Mitte des freien Kartenteils */
+geo._updateCamera = pos => {
+  const ll = new maplibregl.LngLat(pos.coords.longitude, pos.coords.latitude), b = maplibregl.LngLatBounds.fromLngLat(ll, pos.coords.accuracy);
+  const a = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthWest()), z = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthEast());
+  flyToFit(ll, Math.abs(z.x - a.x), Math.abs(z.y - a.y), {maxZoom:15, duration:1800, event:{geolocateSource:true}});
+};
+
 /* ---------- Suche (geo.admin.ch) ---------- */
 const q = $('#q'), res = $('#res');
 const hideSheet = () => sheet.classList.add('away');
@@ -861,7 +891,7 @@ q.oninput = () => {
         b.appendChild(sm);
         b.onclick = () => {
           closeResults(); q.value = lbl; q.blur();
-          map.flyTo({center:[+a.lon, +a.lat], zoom: a.origin==='gg25'||a.origin==='kantone'||a.origin==='district' ? 12 : 14.5, pitch: S.is3d?62:0, duration:2200, essential:true});
+          map.flyTo({center:[+a.lon, +a.lat], zoom: a.origin==='gg25'||a.origin==='kantone'||a.origin==='district' ? 12 : 14.5, pitch: S.is3d?62:0, padding:viewPad(), duration:2200, essential:true});
         };
         res.appendChild(b);
       }
@@ -1785,9 +1815,10 @@ $('#file').onchange = async e => {
 };
 function fitRoute(){
   const c = S.route.coords; if (c.length < 2) return;
-  const b = c.reduce((b,p) => b.extend(p), new maplibregl.LngLatBounds(c[0], c[0]));
-  const small = innerWidth < 900;
-  map.fitBounds(b, {padding:{top:90, bottom: small ? innerHeight*.5 : 60, left: small ? 40 : 420, right:70}, pitch: S.is3d?50:0, duration:1400});
+  let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+  for (const q of c){ const m = maplibregl.MercatorCoordinate.fromLngLat(q); x0 = Math.min(x0, m.x); x1 = Math.max(x1, m.x); y0 = Math.min(y0, m.y); y1 = Math.max(y1, m.y) }
+  const center = new maplibregl.MercatorCoordinate((x0+x1)/2, (y0+y1)/2).toLngLat();
+  flyToFit(center, x1 - x0, y1 - y0, {maxZoom:16, pitch: S.is3d ? 50 : 0, bearing:0, duration:1400, margin:30});
 }
 $('#exp').onclick = () => {
   const c = S.route.coords; if (c.length < 2) return;
