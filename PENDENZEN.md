@@ -4,6 +4,9 @@ Stand 02.12.2026. Neue Punkte oben in «Offen» eintragen, Erledigtes mit Datum 
 
 ## Offen
 
+### Nadeln im 3D-Gelände bei Safari mit Tracking-Schutz – auf dem iPhone des Freundes testen
+Umgesetzt 02.12.: Safari (iOS 26, «Erweiterter Schutz vor Tracking und Fingerprinting») verfälschte beim Auslesen der Höhenkacheln einzelne Pixel → Nadeln von Hunderten Metern. Die App erkennt das jetzt und liest die Höhen auf einem unverfälschten Weg. Testen: Freund öffnet die Seite neu, ohne «Schutz reduzieren» – Gelände muss glatt sein.
+
 ### Mobile Optimierung (iPhone und iPad) – als Nächstes
 Eine Datei für alle Geräte.
 - Speicher: auf Handys weniger Geländekacheln zwischenspeichern, damit Safari die Seite nicht neu lädt

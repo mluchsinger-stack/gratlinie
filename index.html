@@ -405,15 +405,85 @@ const DT = 512;
 const MAPTERHORN = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
 const mkCanvas = n => typeof OffscreenCanvas!=='undefined' ? new OffscreenCanvas(n,n) : Object.assign(document.createElement('canvas'),{width:n,height:n});
 const mt = {fail:0, off:false, used:0, fallback:0};
+/* Safari (iOS 26: «Erweiterter Schutz vor Tracking und Fingerprinting») verfälscht beim Auslesen eines
+   Canvas einzelne Pixel leicht. Bei Höhenkacheln gibt das Nadeln von Hunderten Metern. Darum hier prüfen,
+   ob das Canvas verfälscht, und dann die Pixel über VideoFrame lesen bzw. die Kacheln selbst kodieren. */
+let canvasNoisy = null;
+function canvasDistorted(){
+  if (canvasNoisy !== null) return canvasNoisy;
+  canvasNoisy = false;
+  try {
+    const n = 5, g = mkCanvas(n).getContext('2d', {willReadFrequently:true});
+    for (let k=0;k<n*n;k++){ const v = 4*k; g.fillStyle = `rgb(${v},${v+1},${v+2})`; g.fillRect(k%n, Math.floor(k/n), 1, 1) }
+    const d = g.getImageData(0,0,n,n).data;
+    for (let i=0;i<n*n*4;i++) if (i%4 !== 3 && d[i] !== i){ canvasNoisy = true; break }
+  } catch(err){}
+  if (canvasNoisy) console.info('Gratlinie: Canvas wird vom Browser verfälscht – Höhendaten werden auf sicherem Weg gelesen.');
+  return canvasNoisy;
+}
+async function readPixelsExact(bmp, n){   // unverfälschtes Auslesen über VideoFrame (Safari ab 16.4)
+  if (typeof VideoFrame === 'undefined') throw new Error('VideoFrame fehlt');
+  const f = new VideoFrame(bmp, {timestamp:0});
+  try {
+    const fmt = f.format;
+    if (!fmt || !(fmt.startsWith('RGB') || fmt.startsWith('BGR'))) throw new Error('Format ' + fmt);
+    const d = new Uint8ClampedArray(n*n*4);
+    await f.copyTo(d, {rect:{x:0, y:0, width:n, height:n}, layout:[{offset:0, stride:n*4}]});
+    if (fmt.startsWith('BGR')) for (let i=0;i<d.length;i+=4){ const t = d[i]; d[i] = d[i+2]; d[i+2] = t }
+    return d;
+  } finally { f.close() }
+}
 async function decodeTerrarium(url){
   const r = await fetch(url);
   if (!r.ok){ const err = new Error('http ' + r.status); err.http = r.status; throw err }
   const bmp = await createImageBitmap(await r.blob(), {colorSpaceConversion:'none', premultiplyAlpha:'none'});
-  const n = bmp.width, c = mkCanvas(n), g = c.getContext('2d', {willReadFrequently:true});
-  g.drawImage(bmp, 0, 0);
-  const d = g.getImageData(0,0,n,n).data, e = new Float32Array(n*n);
+  const n = bmp.width;
+  let d = null, noisy = false;
+  if (canvasDistorted()){ try { d = await readPixelsExact(bmp, n) } catch(err){ noisy = true } }
+  if (!d){
+    const g = mkCanvas(n).getContext('2d', {willReadFrequently:true});
+    g.drawImage(bmp, 0, 0);
+    d = g.getImageData(0,0,n,n).data;
+  }
+  const e = new Float32Array(n*n);
   for (let i=0;i<n*n;i++) e[i] = d[i*4]*256 + d[i*4+1] + d[i*4+2]/256 - 32768;
-  return {e, n};
+  return {e, n, noisy};
+}
+/* PNG ohne Canvas erzeugen (exakt, auch wenn der Browser das Canvas verfälscht) */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n=0;n<256;n++){ let c = n; for (let k=0;k<8;k++) c = c&1 ? 0xedb88320^(c>>>1) : c>>>1; t[n] = c>>>0 } return t })();
+function crc32(b){ let c = ~0; for (let i=0;i<b.length;i++) c = CRC_T[(c^b[i])&255]^(c>>>8); return ~c>>>0 }
+async function zlibDeflate(raw){
+  if (typeof CompressionStream !== 'undefined'){
+    try { return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()) } catch(err){}
+  }
+  const blocks = Math.ceil(raw.length/65535) || 1, out = new Uint8Array(2 + raw.length + blocks*5 + 4);   // ungepackt
+  out[0] = 0x78; out[1] = 0x01; let o = 2, a = 1, b = 0;
+  for (let s=0; s<raw.length || s===0; s+=65535){
+    const len = Math.min(65535, raw.length - s);
+    out[o++] = s+len >= raw.length ? 1 : 0; out[o++] = len&255; out[o++] = len>>8; out[o++] = ~len&255; out[o++] = (~len>>8)&255;
+    out.set(raw.subarray(s, s+len), o); o += len;
+    if (!raw.length) break;
+  }
+  for (let i=0;i<raw.length;i++){ a = (a + raw[i]) % 65521; b = (b + a) % 65521 }
+  const ad = ((b<<16)|a)>>>0; out[o++] = ad>>>24; out[o++] = (ad>>>16)&255; out[o++] = (ad>>>8)&255; out[o++] = ad&255;
+  return out;
+}
+async function rgbaPng(px, w, h){
+  const raw = new Uint8Array(h*(1+w*4));
+  for (let j=0;j<h;j++) raw.set(px.subarray(j*w*4, (j+1)*w*4), j*(1+w*4)+1);   // Filter 0 je Zeile
+  const idat = await zlibDeflate(raw);
+  const chunk = (type, data) => {
+    const c = new Uint8Array(12 + data.length), dv = new DataView(c.buffer);
+    dv.setUint32(0, data.length); for (let i=0;i<4;i++) c[4+i] = type.charCodeAt(i);
+    c.set(data, 8); dv.setUint32(8 + data.length, crc32(c.subarray(4, 8 + data.length)));
+    return c;
+  };
+  const ihdr = new Uint8Array(13), hv = new DataView(ihdr.buffer);
+  hv.setUint32(0, w); hv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 6;   // 8 bit, RGBA
+  const parts = [new Uint8Array([137,80,78,71,13,10,26,10]), chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', new Uint8Array(0))];
+  const out = new Uint8Array(parts.reduce((s,p) => s + p.length, 0)); let o = 0;
+  for (const p of parts){ out.set(p, o); o += p.length }
+  return out.buffer;
 }
 function upsample(e, n, to){   // bilinear auf die Kachelgrösse der App
   if (n === to) return e;
@@ -434,6 +504,7 @@ function demTile(z, x, y){
       try {
         const t = await decodeTerrarium(MAPTERHORN.replace('{z}',z).replace('{x}',x).replace('{y}',y));
         mt.fail = 0; mt.used++;
+        if (t.noisy) despike(t.e, z, y, t.n);                       // kein exaktes Auslesen möglich: Nadeln wegfiltern
         return upsample(t.e, t.n, DT);
       } catch(err){
         if (!err.http && ++mt.fail >= 3) mt.off = true;   // Netz- oder Freigabefehler: Mapterhorn für diese Sitzung auslassen
@@ -481,13 +552,14 @@ maplibregl.addProtocol('demc', async (params) => {
   if (demPngCache.has(key)) return {data: demPngCache.get(key).slice(0)};
   const [z, x, y] = key.split('/').map(Number);
   const e = await demTile(z, x, y);                                 // Fehler -> MapLibre lässt die Kachel weg
-  const c = mkCanvas(DT), g = c.getContext('2d'), img = g.createImageData(DT,DT), o = img.data;
+  const o = new Uint8ClampedArray(DT*DT*4);
   for (let i=0;i<DT*DT;i++){
     const v = Math.max(0, Math.min(65535.99, e[i] + 32768)), f = Math.floor(v);
     o[i*4] = f >> 8; o[i*4+1] = f & 255; o[i*4+2] = Math.floor((v - f) * 256); o[i*4+3] = 255;
   }
-  g.putImageData(img, 0, 0);
-  const buf = await canvasPng(c);
+  let buf;
+  if (canvasDistorted()) buf = await rgbaPng(o, DT, DT);           // Canvas würde die Höhen verfälschen
+  else { const c = mkCanvas(DT), g = c.getContext('2d'); g.putImageData(new ImageData(o, DT, DT), 0, 0); buf = await canvasPng(c) }
   demPngCache.set(key, buf);
   if (demPngCache.size > 120) demPngCache.delete(demPngCache.keys().next().value);
   return {data: buf.slice(0)};
